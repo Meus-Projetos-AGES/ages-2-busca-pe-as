@@ -1,0 +1,44 @@
+services:
+  organa-pecas-front:
+    build: ./front
+    container_name: organa-pecas-front
+    depends_on:
+      - organa-pecas-back
+    ports:
+      - "8080:80"
+    networks:
+      - app-network
+
+  organa-pecas-back:
+    build: ./back
+    container_name: organa-pecas-back
+    depends_on:
+      - postgres
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://my_user:my_pwd@postgres:5432/automotive_parts_organizational_system?schema=public}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-development-secret-change-me}
+      HASH_SALT: ${HASH_SALT:-10}
+    ports:
+      - "3000:3000"
+    networks:
+      - app-network
+
+  postgres:
+    image: postgres:15
+    container_name: postgres-database-container
+    environment:
+      POSTGRES_USER: my_user
+      POSTGRES_PASSWORD: my_pwd
+      POSTGRES_DB: automotive_parts_organizational_system
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+    ports:
+      - "5432:5432"
+
+volumes:
+  postgres_data:
+
+networks:
+  app-network:
