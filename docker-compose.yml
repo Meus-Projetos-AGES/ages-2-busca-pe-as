@@ -1,44 +1,70 @@
 services:
   organa-pecas-front:
     build: ./front
-    container_name: organa-pecas-front
     depends_on:
-      - organa-pecas-back
-    ports:
-      - "8080:80"
-    networks:
-      - app-network
+      organa-pecas-back:
+        condition: service_healthy
+    networks: [proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ages-proxy
+      traefik.http.routers.ages2-web.rule: Host(`ages2.localhost`)
+      traefik.http.routers.ages2-web.entrypoints: web
+      traefik.http.routers.ages2-web.priority: "10"
+      traefik.http.routers.ages2-web.service: ages2-web
+      traefik.http.services.ages2-web.loadbalancer.server.port: "80"
 
   organa-pecas-back:
     build: ./back
-    container_name: organa-pecas-back
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://my_user:my_pwd@postgres:5432/automotive_parts_organizational_system?schema=public}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-development-secret-change-me}
       HASH_SALT: ${HASH_SALT:-10}
-    ports:
-      - "3000:3000"
-    networks:
-      - app-network
+      CORS_ORIGINS: http://ages2.localhost
+      API_BASE_PATH: /api
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/api-json', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+    networks: [app-network, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ages-proxy
+      traefik.http.routers.ages2-api.rule: Host(`ages2.localhost`) && (Path(`/api`) || PathPrefix(`/api/`))
+      traefik.http.routers.ages2-api.entrypoints: web
+      traefik.http.routers.ages2-api.priority: "100"
+      traefik.http.routers.ages2-api.middlewares: ages2-api-strip
+      traefik.http.routers.ages2-api.service: ages2-api
+      traefik.http.middlewares.ages2-api-strip.stripprefix.prefixes: /api
+      traefik.http.services.ages2-api.loadbalancer.server.port: "3000"
 
   postgres:
     image: postgres:15
-    container_name: postgres-database-container
     environment:
       POSTGRES_USER: my_user
       POSTGRES_PASSWORD: my_pwd
       POSTGRES_DB: automotive_parts_organizational_system
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U my_user -d automotive_parts_organizational_system"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    networks:
-      - app-network
-    ports:
-      - "5432:5432"
+    networks: [app-network]
 
 volumes:
   postgres_data:
+    # Preserve the volume from the previous root Compose stack.
+    name: ${AGES2_DB_VOLUME:-ages_organa-pecas-postgres_data}
 
 networks:
   app-network:
+  proxy:
+    external: true
+    name: ages-proxy
